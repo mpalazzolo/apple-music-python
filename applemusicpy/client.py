@@ -104,14 +104,51 @@ class AppleMusic:
         r.raise_for_status()  # Check for error
         return r.json()
 
+    @staticmethod
+    def _build_scoped_params(include=None, extend=None, fields=None):
+        """Apple Music API의 scoped 파라미터(``include[songs]`` 등)를 query dict로 변환.
+
+        각 인자는 다음 형태를 허용한다:
+        - dict: ``{'songs': ['albums', 'artists']}`` → ``include[songs]=albums,artists``
+        - str: ``'albums,artists'`` → ``include=albums,artists`` (스코프 없는 형식)
+        - list/tuple: ``['albums', 'artists']`` → ``include=albums,artists``
+        """
+        params = {}
+        for scope_name, scope_value in (('include', include), ('extend', extend), ('fields', fields)):
+            if not scope_value:
+                continue
+            if isinstance(scope_value, dict):
+                for resource_type, value in scope_value.items():
+                    key = '{}[{}]'.format(scope_name, resource_type)
+                    params[key] = ','.join(value) if isinstance(value, (list, tuple)) else value
+            elif isinstance(scope_value, (list, tuple)):
+                params[scope_name] = ','.join(scope_value)
+            else:
+                params[scope_name] = scope_value
+        return params
+
     def _get(self, url, **kwargs):
         """
         GET request from the API
 
         :param url: URL for API endpoint
 
+        ``include``/``extend``/``fields`` kwargs accept either a plain
+        string/list (rendered as ``include=...``) or a dict keyed by resource
+        type (rendered as ``include[songs]=...``). All other kwargs become
+        plain query parameters.
+
         :return: JSON data from the API
         """
+        scoped_inputs = {}
+        for name in ('include', 'extend', 'fields'):
+            if name in kwargs:
+                value = kwargs.pop(name)
+                if value is not None:
+                    scoped_inputs[name] = value
+        if scoped_inputs:
+            kwargs.update(self._build_scoped_params(**scoped_inputs))
+
         retries = self.max_retries
         delay = 1
         while retries > 0:
@@ -231,20 +268,26 @@ class AppleMusic:
         return results
 
     # Resources
-    def album(self, album_id, storefront='us', l=None, include=None):
+    def album(self, album_id, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get a catalog Album by ID
 
         :param album_id: Album ID
         :param storefront: Apple Music Storefront
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch. Accepts a string,
+            list, or dict keyed by resource type (``{'albums': ['artists']}`` →
+            ``include[albums]=artists``).
+        :param extend: Extended attributes. Same shape as ``include``.
+        :param fields: Field selection. Same shape as ``include``.
 
         :return: Album data in JSON format
         """
-        return self._get_resource(album_id, 'albums', storefront=storefront, l=l, include=include)
+        return self._get_resource(album_id, 'albums', storefront=storefront, l=l,
+                                  include=include, extend=extend, fields=fields)
 
-    def album_relationship(self, album_id, relationship, storefront='us', l=None, limit=None, offset=None):
+    def album_relationship(self, album_id, relationship, storefront='us', l=None, limit=None, offset=None,
+                           include=None, extend=None, fields=None):
         """
         Get an Album's relationship (e.g. list of tracks, or list of artists)
 
@@ -254,13 +297,18 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship data in JSON format
         """
         return self._get_resource_relationship(album_id, 'albums', relationship, storefront=storefront, l=l,
-                                               limit=limit, offset=offset)
+                                               limit=limit, offset=offset,
+                                               include=include, extend=extend, fields=fields)
 
-    def album_relationship_view(self, album_id, relationship_view, storefront='us', l=None, limit=None, offset=None):
+    def album_relationship_view(self, album_id, relationship_view, storefront='us', l=None, limit=None, offset=None,
+                                include=None, extend=None, fields=None):
         """
         Get an Album's relationship (e.g. list of tracks, or list of artists)
 
@@ -270,39 +318,50 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship view data in JSON format
         """
         return self._get_resource_relationship_view(album_id, 'albums', relationship_view, storefront=storefront, l=l,
-                                                    limit=limit, offset=offset)
+                                                    limit=limit, offset=offset,
+                                                    include=include, extend=extend, fields=fields)
 
-    def albums(self, album_ids, storefront='us', l=None, include=None):
+    def albums(self, album_ids, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all catalog album data associated with the IDs provided
 
         :param album_ids: a list of album IDs
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog album data in JSON format
         """
-        return self._get_multiple_resources(album_ids, 'albums', storefront=storefront, l=l, include=include)
+        return self._get_multiple_resources(album_ids, 'albums', storefront=storefront, l=l,
+                                            include=include, extend=extend, fields=fields)
 
-    def music_video(self, music_video_id, storefront='us', l=None, include=None):
+    def music_video(self, music_video_id, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get a catalog Music Video by ID
 
         :param music_video_id: Music Video ID
         :param storefront: Apple Music Storefront
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: Music Video data in JSON format
         """
-        return self._get_resource(music_video_id, 'music-videos', storefront=storefront, l=l, include=include)
+        return self._get_resource(music_video_id, 'music-videos', storefront=storefront, l=l,
+                                  include=include, extend=extend, fields=fields)
 
-    def music_video_relationship(self, music_video_id, relationship, storefront='us', l=None, limit=None, offset=None):
+    def music_video_relationship(self, music_video_id, relationship, storefront='us', l=None, limit=None, offset=None,
+                                 include=None, extend=None, fields=None):
         """
         Get a Music Videos's relationship (e.g. list of artists)
 
@@ -312,14 +371,19 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship data in JSON format
         """
         return self._get_resource_relationship(music_video_id, 'music-videos', relationship,
-                                               storefront=storefront, l=l, limit=limit, offset=offset)
+                                               storefront=storefront, l=l, limit=limit, offset=offset,
+                                               include=include, extend=extend, fields=fields)
 
     def music_video_relationship_view(self, music_video_id, relationship_view,
-                                      storefront='us', l=None, limit=None, offset=None):
+                                      storefront='us', l=None, limit=None, offset=None,
+                                      include=None, extend=None, fields=None):
         """
         Get a Music Videos's relationship view(e.g. list of artists)
 
@@ -329,27 +393,34 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship view data in JSON format
         """
         return self._get_resource_relationship_view(music_video_id, 'music-videos', relationship_view,
-                                                    storefront=storefront, l=l, limit=limit, offset=offset)
+                                                    storefront=storefront, l=l, limit=limit, offset=offset,
+                                                    include=include, extend=extend, fields=fields)
 
-    def music_videos(self, music_video_ids, storefront='us', l=None, include=None):
+    def music_videos(self, music_video_ids, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all catalog music video data associated with the IDs provided
 
         :param music_video_ids: a list of music video IDs
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog music video data in JSON format
         """
         return self._get_multiple_resources(music_video_ids, 'music-videos', storefront=storefront, l=l,
-                                            include=include)
+                                            include=include, extend=extend, fields=fields)
 
-    def music_videos_by_isrc(self, isrcs, music_video_ids=None, storefront='us', l=None, include=None):
+    def music_videos_by_isrc(self, isrcs, music_video_ids=None, storefront='us', l=None,
+                             include=None, extend=None, fields=None):
         """
         Get all catalog music videos associated with the ISRCs provided
 
@@ -357,27 +428,34 @@ class AppleMusic:
         :param music_video_ids: IDs of music videos for additional filtering in conjunction with ISRC
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog music video data in JSON format
         """
         return self._get_resource_by_filter('isrc', isrcs, 'music-videos', resource_ids=music_video_ids,
-                                            storefront=storefront, l=l, include=include)
+                                            storefront=storefront, l=l,
+                                            include=include, extend=extend, fields=fields)
 
-    def playlist(self, playlist_id, storefront='us', l=None, include=None):
+    def playlist(self, playlist_id, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get a catalog Playlist by ID
 
         :param playlist_id: Playlist ID
         :param storefront: Apple Music Storefront
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: Playlist data in JSON format
         """
-        return self._get_resource(playlist_id, 'playlists', storefront=storefront, l=l, include=include)
+        return self._get_resource(playlist_id, 'playlists', storefront=storefront, l=l,
+                                  include=include, extend=extend, fields=fields)
 
-    def playlist_relationship(self, playlist_id, relationship, storefront='us', l=None, limit=None, offset=None):
+    def playlist_relationship(self, playlist_id, relationship, storefront='us', l=None, limit=None, offset=None,
+                              include=None, extend=None, fields=None):
         """
         Get a Playlists's relationship (e.g. list of tracks)
 
@@ -387,13 +465,18 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship data in JSON format
         """
         return self._get_resource_relationship(playlist_id, 'playlists', relationship, storefront=storefront,
-                                               l=l, limit=limit, offset=offset)
+                                               l=l, limit=limit, offset=offset,
+                                               include=include, extend=extend, fields=fields)
 
-    def playlist_relationship_view(self, playlist_id, relationship_view, storefront='us', l=None, limit=None, offset=None):
+    def playlist_relationship_view(self, playlist_id, relationship_view, storefront='us', l=None, limit=None, offset=None,
+                                   include=None, extend=None, fields=None):
         """
         Get a Playlists's relationship view(e.g. list of tracks)
 
@@ -403,40 +486,50 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship view data in JSON format
         """
         return self._get_resource_relationship_view(playlist_id, 'playlists', relationship_view, storefront=storefront,
-                                                    l=l, limit=limit, offset=offset)
+                                                    l=l, limit=limit, offset=offset,
+                                                    include=include, extend=extend, fields=fields)
 
-    def playlists(self, playlist_ids, storefront='us', l=None, include=None):
+    def playlists(self, playlist_ids, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all catalog album data associated with the IDs provided
 
         :param playlist_ids: a list of playlist IDs
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog playlist data in JSON format
         """
         return self._get_multiple_resources(playlist_ids, 'playlists', storefront=storefront, l=l,
-                                            include=include)
+                                            include=include, extend=extend, fields=fields)
 
-    def song(self, song_id, storefront='us', l=None, include=None):
+    def song(self, song_id, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get a catalog Song by ID
 
         :param song_id: Song ID
         :param storefront: Apple Music Storefront
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: Song data in JSON format
         """
-        return self._get_resource(song_id, 'songs', storefront=storefront, l=l, include=include)
+        return self._get_resource(song_id, 'songs', storefront=storefront, l=l,
+                                  include=include, extend=extend, fields=fields)
 
-    def song_relationship(self, song_id, relationship, storefront='us', l=None, limit=None, offset=None):
+    def song_relationship(self, song_id, relationship, storefront='us', l=None, limit=None, offset=None,
+                          include=None, extend=None, fields=None):
         """
         Get a Song's relationship (e.g. artist)
 
@@ -446,26 +539,33 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship data in JSON format
         """
         return self._get_resource_relationship(song_id, 'songs', relationship, storefront=storefront, l=l,
-                                               limit=limit, offset=offset)
+                                               limit=limit, offset=offset,
+                                               include=include, extend=extend, fields=fields)
 
-    def songs(self, song_ids, storefront='us', l=None, include=None):
+    def songs(self, song_ids, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all catalog song data associated with the IDs provided
 
         :param song_ids: a list of song IDs
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog song data in JSON format
         """
-        return self._get_multiple_resources(song_ids, 'songs', storefront=storefront, l=l, include=include)
+        return self._get_multiple_resources(song_ids, 'songs', storefront=storefront, l=l,
+                                            include=include, extend=extend, fields=fields)
 
-    def songs_by_isrc(self, isrcs, song_ids=None, storefront='us', l=None, include=None):
+    def songs_by_isrc(self, isrcs, song_ids=None, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all catalog songs associated with the ISRCs provided
 
@@ -473,27 +573,34 @@ class AppleMusic:
         :param song_ids: IDs of songs for additional filtering in conjunction with ISRC
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog song data in JSON format
         """
         return self._get_resource_by_filter('isrc', isrcs, 'songs', resource_ids=song_ids,
-                                            storefront=storefront, l=l, include=include)
+                                            storefront=storefront, l=l,
+                                            include=include, extend=extend, fields=fields)
 
-    def artist(self, artist_id, storefront='us', l=None, include=None):
+    def artist(self, artist_id, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get a catalog Artist by ID
 
         :param artist_id: Artist ID
         :param storefront: Apple Music Storefront
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: Artist data in JSON format
         """
-        return self._get_resource(artist_id, 'artists', storefront=storefront, l=l, include=include)
+        return self._get_resource(artist_id, 'artists', storefront=storefront, l=l,
+                                  include=include, extend=extend, fields=fields)
 
-    def artist_relationship(self, artist_id, relationship, storefront='us', l=None, limit=None, offset=None):
+    def artist_relationship(self, artist_id, relationship, storefront='us', l=None, limit=None, offset=None,
+                            include=None, extend=None, fields=None):
         """
         Get a Artist's relationship (e.g. song)
 
@@ -503,13 +610,18 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship data in JSON format
         """
         return self._get_resource_relationship(artist_id, 'artists', relationship, storefront=storefront,
-                                               l=l, limit=limit, offset=offset)
+                                               l=l, limit=limit, offset=offset,
+                                               include=include, extend=extend, fields=fields)
 
-    def artist_relationship_view(self, artist_id, relationship_view, storefront='us', l=None, limit=None, offset=None):
+    def artist_relationship_view(self, artist_id, relationship_view, storefront='us', l=None, limit=None, offset=None,
+                                 include=None, extend=None, fields=None):
         """
         Get a Artist's relationship (e.g. song)
 
@@ -519,66 +631,82 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship data in JSON format
         """
         return self._get_resource_relationship_view(artist_id, 'artists', relationship_view, storefront=storefront,
-                                                    l=l, limit=limit, offset=offset)
+                                                    l=l, limit=limit, offset=offset,
+                                                    include=include, extend=extend, fields=fields)
 
-    def artists(self, artist_ids, storefront='us', l=None, include=None):
+    def artists(self, artist_ids, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all catalog artist data associated with the IDs provided
 
         :param artist_ids: a list of artist IDs
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog artist data in JSON format
         """
-        return self._get_multiple_resources(artist_ids, 'artists', storefront=storefront, l=l, include=include)
+        return self._get_multiple_resources(artist_ids, 'artists', storefront=storefront, l=l,
+                                            include=include, extend=extend, fields=fields)
 
-    def station(self, station_id, storefront='us', l=None, include=None):
+    def station(self, station_id, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get a catalog Station by ID
 
         :param station_id: Station ID
         :param storefront: Apple Music Storefront
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: Station data in JSON format
         """
-        return self._get_resource(station_id, 'stations', storefront=storefront, l=l, include=include)
+        return self._get_resource(station_id, 'stations', storefront=storefront, l=l,
+                                  include=include, extend=extend, fields=fields)
 
-    def stations(self, station_ids, storefront='us', l=None, include=None):
+    def stations(self, station_ids, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all catalog station data associated with the IDs provided
 
         :param station_ids: a list of station IDs
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog station data in JSON format
         """
         return self._get_multiple_resources(station_ids, 'stations', storefront=storefront,
-                                            l=l, include=include)
+                                            l=l, include=include, extend=extend, fields=fields)
 
-    def curator(self, curator_id, storefront='us', l=None, include=None):
+    def curator(self, curator_id, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get a catalog Curator by ID
 
         :param curator_id: Curator ID
         :param storefront: Apple Music Storefront
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: Curator data in JSON format
         """
-        return self._get_resource(curator_id, 'curators', storefront=storefront, l=l, include=include)
+        return self._get_resource(curator_id, 'curators', storefront=storefront, l=l,
+                                  include=include, extend=extend, fields=fields)
 
-    def curator_relationship(self, curator_id, relationship, storefront='us', l=None, limit=None, offset=None):
+    def curator_relationship(self, curator_id, relationship, storefront='us', l=None, limit=None, offset=None,
+                             include=None, extend=None, fields=None):
         """
         Get a Curator's relationship (e.g. playlists)
 
@@ -588,40 +716,50 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship data in JSON format
         """
         return self._get_resource_relationship(curator_id, 'curators', relationship, storefront=storefront,
-                                               l=l, limit=limit, offset=offset)
+                                               l=l, limit=limit, offset=offset,
+                                               include=include, extend=extend, fields=fields)
 
-    def curators(self, curator_ids, storefront='us', l=None, include=None):
+    def curators(self, curator_ids, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all curator album data associated with the IDs provided
 
         :param curator_ids: a list of curator IDs
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog curator data in JSON format
         """
         return self._get_multiple_resources(curator_ids, 'curators', storefront=storefront, l=l,
-                                            include=include)
+                                            include=include, extend=extend, fields=fields)
 
-    def activity(self, activity_id, storefront='us', l=None, include=None):
+    def activity(self, activity_id, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get a catalog Activity by ID
 
         :param activity_id: Activity ID
         :param storefront: Apple Music Storefront
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: Activity data in JSON format
         """
-        return self._get_resource(activity_id, 'activities', storefront=storefront, l=l, include=include)
+        return self._get_resource(activity_id, 'activities', storefront=storefront, l=l,
+                                  include=include, extend=extend, fields=fields)
 
-    def activity_relationship(self, activity_id, relationship, storefront='us', limit=None, offset=None):
+    def activity_relationship(self, activity_id, relationship, storefront='us', limit=None, offset=None,
+                              include=None, extend=None, fields=None):
         """
         Get an Activity's relationship (e.g. playlists)
 
@@ -630,42 +768,50 @@ class AppleMusic:
         :param storefront: Apple Music store front
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship data in JSON format
         """
         return self._get_resource_relationship(activity_id, 'activities', relationship, storefront=storefront,
-                                               limit=limit, offset=offset)
+                                               limit=limit, offset=offset,
+                                               include=include, extend=extend, fields=fields)
 
-    def activities(self, activity_ids, storefront='us', l=None, include=None):
+    def activities(self, activity_ids, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all catalog activity data associated with the IDs provided
 
         :param activity_ids: a list of activity IDs
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog activity data in JSON format
         """
         return self._get_multiple_resources(activity_ids, 'activities', storefront=storefront, l=l,
-                                            include=include)
+                                            include=include, extend=extend, fields=fields)
 
-    def apple_curator(self, apple_curator_id, storefront='us', l=None, include=None):
+    def apple_curator(self, apple_curator_id, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get a catalog Apple Curator by ID
 
         :param apple_curator_id: Apple Curator ID
         :param storefront: Apple Music Storefront
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: Apple Curator data in JSON format
         """
         return self._get_resource(apple_curator_id, 'apple-curators', storefront=storefront, l=l,
-                                  include=include)
+                                  include=include, extend=extend, fields=fields)
 
     def apple_curator_relationship(self, apple_curator_id, relationship, storefront='us', l=None, limit=None,
-                                   offset=None):
+                                   offset=None, include=None, extend=None, fields=None):
         """
         Get an Apple Curator's relationship (e.g. playlists)
 
@@ -675,25 +821,31 @@ class AppleMusic:
         :param l: The localization to use, specified by a language tag. Check API documentation.
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A List of relationship data in JSON format
         """
         return self._get_resource_relationship(apple_curator_id, 'apple-curators', relationship,
-                                               storefront=storefront, l=l, limit=limit, offset=offset)
+                                               storefront=storefront, l=l, limit=limit, offset=offset,
+                                               include=include, extend=extend, fields=fields)
 
-    def apple_curators(self, apple_curator_ids, storefront='us', l=None, include=None):
+    def apple_curators(self, apple_curator_ids, storefront='us', l=None, include=None, extend=None, fields=None):
         """
         Get all catalog apple curator data associated with the IDs provided
 
         :param apple_curator_ids: a list of apple curator IDs
         :param storefront: Apple Music store front
         :param l: The localization to use, specified by a language tag. Check API documentation.
-        :param include: Additional relationships to include in the fetch. Check API documentation.
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of catalog apple curator data in JSON format
         """
         return self._get_multiple_resources(apple_curator_ids, 'apple-curators', storefront=storefront, l=l,
-                                            include=include)
+                                            include=include, extend=extend, fields=fields)
 
     def genre(self, genre_id, storefront='us', l=None):
         """
@@ -778,7 +930,8 @@ class AppleMusic:
         return self._get(url, l=l, limit=limit, offset=offset)
 
     # Search
-    def search(self, term, storefront='us', l=None, limit=None, offset=None, types=None, hints=False, os='linux'):
+    def search(self, term, storefront='us', l=None, limit=None, offset=None, types=None,
+               hints=False, os='linux', include=None, extend=None, fields=None):
         """
         Query the Apple Music API based on a search term
 
@@ -790,6 +943,13 @@ class AppleMusic:
         :param types: A list of resource types to return (e.g. songs, artists, etc.)
         :param hints: Include search hints
         :param os: Operating System being used. If search isn't working on Windows, try os='windows'.
+        :param include: Scoped relationships to embed. Dict form keyed by resource type
+            (e.g. ``{'songs': ['albums', 'artists']}``) maps to ``include[songs]=albums,artists``.
+            A plain str/list applies the unscoped ``include=`` form. Only applied on the
+            ``linux`` path; the ``windows`` workaround builds the query string manually
+            and ignores these parameters.
+        :param extend: Scoped extended attributes. Same shape as ``include``.
+        :param fields: Scoped field selection. Same shape as ``include``.
 
         :return: The search results in JSON format
         """
@@ -803,7 +963,8 @@ class AppleMusic:
             type_str = None
 
         if os == 'linux':
-            return self._get(url, term=term, l=l, limit=limit, offset=offset, types=type_str)
+            return self._get(url, term=term, l=l, limit=limit, offset=offset, types=type_str,
+                             include=include, extend=extend, fields=fields)
         elif os == 'windows':
             params = {
                 'term': term,
@@ -828,7 +989,8 @@ class AppleMusic:
 
 
     # Charts
-    def charts(self, storefront='us', chart=None, types=None, l=None, genre=None, limit=None, offset=None):
+    def charts(self, storefront='us', chart=None, types=None, l=None, genre=None, limit=None, offset=None,
+               include=None, extend=None, fields=None):
         """
         Get Apple Music Chart data
 
@@ -839,6 +1001,9 @@ class AppleMusic:
         :param genre: The genre of the chart
         :param limit: The maximum amount of items to return
         :param offset: The index of the first item returned
+        :param include: Additional relationships to include in the fetch.
+        :param extend: Extended attributes.
+        :param fields: Field selection.
 
         :return: A list of chart data in JSON format
         """
@@ -847,4 +1012,5 @@ class AppleMusic:
             type_str = ','.join(types)
         else:
             type_str = None
-        return self._get(url, types=type_str, chart=chart, l=l, genre=genre, limit=limit, offset=offset)
+        return self._get(url, types=type_str, chart=chart, l=l, genre=genre, limit=limit, offset=offset,
+                         include=include, extend=extend, fields=fields)
